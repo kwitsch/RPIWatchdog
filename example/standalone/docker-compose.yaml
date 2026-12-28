@@ -3,6 +3,8 @@ services:
     image: ghcr.io/kwitsch/rpiwatchdog:dev
     network_mode: none
     restart: unless-stopped
+    # Disarms the watchdog when the container stops. Without it the machine reboots.
+    stop_signal: SIGINT
     devices:
       - /dev/watchdog:/dev/watchdog:rwm
     environment:
