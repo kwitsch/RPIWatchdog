@@ -1,18 +1,14 @@
+// Command rpiwatchdog keeps the hardware watchdog of a Raspberry Pi alive as long as a health check succeeds.
 package main
 
 import (
+	"context"
 	"os"
-	_ "time/tzdata"
+	_ "time/tzdata" // the image has no time zone files; with it TZ sets the zone of the log
 
-	"github.com/kwitsch/RPIWatchdog/cmd"
-	"github.com/kwitsch/RPIWatchdog/logger"
-
-	reaper "github.com/ramr/go-reaper"
+	"github.com/kwitsch/RPIWatchdog/internal/app"
+	"github.com/kwitsch/RPIWatchdog/internal/logger"
 )
-
-func init() {
-	go reaper.Reap()
-}
 
 func main() {
 	option := ""
@@ -20,7 +16,7 @@ func main() {
 		option = os.Args[1]
 	}
 
-	exitCode := cmd.Run(option)
+	exitCode := app.Run(context.Background(), option)
 
 	logger.LogVerbose("Exit code: %d", exitCode)
 

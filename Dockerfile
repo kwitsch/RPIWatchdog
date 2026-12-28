@@ -1,34 +1,35 @@
 # syntax=docker/dockerfile:1
 
-FROM --platform=$BUILDPLATFORM ghcr.io/kwitsch/ziggoimg:dev AS build
+# Runs on the build machine and cross-compiles, so no emulation is needed.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 
-RUN --mount=type=bind,source=go.sum,target=go.sum \
-  --mount=type=bind,source=go.mod,target=go.mod \
-  --mount=type=cache,target=/root/.cache/go-build \ 
-  --mount=type=cache,target=/go/pkg \
-  go mod download
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
 
-RUN --mount=type=bind,target=. \
-  --mount=type=cache,target=/root/.cache/go-build \ 
-  --mount=type=cache,target=/go/pkg \
-  mkdir -p /app && \
-  go build -v -ldflags="-w -s" -o /app/rpiwatchdog
+COPY main.go ./
+COPY internal ./internal
 
-FROM scratch AS final
+ARG TARGETOS TARGETARCH TARGETVARIANT
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
+    go build -trimpath -ldflags="-s -w" -o /out/rpiwatchdog .
 
-COPY --link --from=build --chmod=755  /app /app
+FROM scratch
 
-# Port 1111 is only used if RPIW_SERVEHEALTHSOURCE is set to true
-EXPOSE 1111
+# The service creates its health check socket in /app.
+COPY --from=build --chmod=755 /out /app
 
+# There is no USER on purpose: only root can open /dev/watchdog.
 
 ENV RPIW_SERVEHEALTHSOURCE=false \
-  RPIW_USEHEALTHSOURCE= \
-  RPIW_VERBOSELOGGING=false \
-  RPIW_HEALTHCHECKTIMEOUT=3 
+    RPIW_USEHEALTHSOURCE= \
+    RPIW_VERBOSELOGGING=false \
+    RPIW_HEALTHCHECKTIMEOUT=3
 
-ENTRYPOINT [ "/app/rpiwatchdog" ]
-CMD [ "watch" ]
+# Only used if RPIW_SERVEHEALTHSOURCE is true.
+EXPOSE 1111
 
-HEALTHCHECK --interval=10s --timeout=2s --start-period=5s --retries=3 \
-  CMD [ "/app/rpiwatchdog", "healthcheck" ]
+ENTRYPOINT ["/app/rpiwatchdog"]
+CMD ["watch"]
+
+HEALTHCHECK --interval=10s --timeout=2s --start-period=5s --retries=3 CMD ["/app/rpiwatchdog", "healthcheck"]
